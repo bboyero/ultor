@@ -2,6 +2,7 @@
 // paleta, el fuego del menú (FGO), créditos, present, windows, config,
 // opciones, pausa, abandonar, final y muerte.
 import { E, Pvirtual, present, dormir } from './main.js';
+import { empezarMusica, pararMusica } from './musica.js';
 
 const W = 320;
 const DACs = {};
@@ -211,6 +212,7 @@ function fuegoEnSi() {
 // ---------------- pantallas del flujo ----------------
 
 export async function creditos() {
+  empezarMusica('creditos'); // jerrylee.cmf del original
   mostrarDAC('ULTOR.DAC', 17, 0);
   present();
   await fadeIN(400); // el original mostraba esto con la paleta por defecto,
@@ -346,6 +348,7 @@ export async function abandonar() {
 
 export async function final() {
   if (E.salir) return;
+  empezarMusica('final'); // enemywin.cmf del original
   await fadeOUT(600);
   mostrarDAC('FINAL.DAC', 0, 0);
   await fadeIN();

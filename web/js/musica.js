@@ -9,16 +9,21 @@ const TRACKS = {
   final: 'musica-final.mp3',   // enemywin.cmf (escapar)
   creditos: 'musica-creditos.mp3', // jerrylee.cmf (créditos)
 };
+// bucle por pista: lo que hace el original (verificado con grabaciones).
+// jerrylee suena UNA vez (~105 s) y luego silencio en PULSA PARA CONTINUAR.
+const LOOP = {
+  menu: true, juego: true, muerte: true, final: true, creditos: false,
+};
 
 let actual = null;
 let bucle = null;
 
 async function empezarMusica(track) {
   const nombre = TRACKS[track];
-  if (!nombre) return;
+  if (!nombre || typeof Audio === 'undefined') return; // sin DOM: mudos
   if (bucle) { bucle.pause(); bucle = null; }
   const a = new Audio('assets/' + nombre);
-  a.loop = true;
+  a.loop = LOOP[track] !== false;
   a.volume = 0.6;
   try {
     await a.play(); // si el fichero no existe, play() rechaza y seguimos mudos
@@ -31,5 +36,7 @@ function pararMusica() {
   if (bucle) { bucle.pause(); bucle = null; }
   actual = null;
 }
+
+if (typeof window !== 'undefined') window.__musica = () => actual; // diagnóstico por CDP
 
 export { empezarMusica, pararMusica };

@@ -254,6 +254,7 @@ async function actualizaVIDA() {
 // original no existe; se usa el DAC 249x74 con la semántica putico: 0
 // transparente, color-5) + 2 segundos y fuera
 async function muerte() {
+  empezarMusica('muerte'); // crowley.cmf del original
   play('muerto');
   for (let i = 0; i < 3; i++) await poneYsend(E.Hx, E.Hy + 6, 0, 'MUEa');
   for (let i = 0; i < 3; i++) await poneYsend(E.Hx, E.Hy + 10, 0, 'MUEb');
