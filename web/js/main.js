@@ -37,14 +37,15 @@ const SPRITES = [
   ['AVAN', 22, 42, 3], ['PAT3', 52, 43, 4], ['REC2', 25, 43, 4],
 ];
 const DIM = {}; // nombre -> {X, Y, F, off}
-// sprites de los MALOS (ENEMIGO.DAT: 2 clases × 48683 B)
+// sprites de los MALOS (ENEMIGO.DAT: 3 clases × 48683 B — la suma de los
+// 10 sprites de abajo; la distribución solo usa la clase 0)
 const MALOSPRITES = [
   ['REC1e', 31, 42, 3], ['REC4e', 42, 40, 3], ['PUNOe', 41, 41, 3],
   ['MUEae', 38, 37, 1], ['MUEbe', 41, 33, 2], ['MUECe', 53, 18, 2],
   ['ANDAe', 24, 43, 9], ['GUARDe', 31, 42, 3], ['PAT1e', 52, 43, 5],
   ['REC2e', 25, 43, 4],
 ];
-const CLASE_OFF = 48683; // offset de la clase 1 en ENEMIGO.DAT
+const CLASE_OFF = 48683; // bytes por clase en ENEMIGO.DAT (clase → CLASE_OFF*clase)
 const DIME = {}; // offsets relativos dentro de cada clase
 
 const E = {
@@ -72,7 +73,7 @@ const E = {
   puntos: 0,         // marcadores (puntos por golpes y enemigos)
   cronometro: 0,     // cuenta segundos (maxtime=1000 ≈ 16,7 min)
   aleatorio: 1234,   // LCG de como_me_dara (qué golpe me dará el enemigo)
-  enemigo: null,     // ENEMIGO.DAT crudo (sprites de los malos, 2 clases)
+  enemigo: null,     // ENEMIGO.DAT crudo (sprites de los malos, 3 clases)
   ultimaAC: -1,      // (cronometro div 16) del último repintado del crono
   MALOSmuertos: 0,
   numero: null,      // NUMERO.DAT: 10 dígitos de 8x8 (64 B cada uno)
@@ -1014,7 +1015,7 @@ function poneE(PEx, PEy, que, nombre) {
   const x = PEx - E.PX, y = PEy - E.PY;
   if (x < -50 || x > 320 || y < -40 || y > 176) return;
   if (de) {
-    const base = (m.clase === 1 ? CLASE_OFF : 0) + de.off;
+    const base = m.clase * CLASE_OFF + de.off;
     const datos = E.enemigo.subarray(base + de.X * de.Y * que, base + de.X * de.Y * (que + 1));
     if (m.sentidoE) E_putico(x, y, datos, de.X, de.Y);
     else E_puticoatras(x, y, datos, de.X, de.Y);
@@ -1365,14 +1366,12 @@ async function boot() {
   let off = 0;
   for (const [nombre, X, Y, F] of SPRITES) { DIM[nombre] = { X, Y, F, off }; off += X * Y * F; }
   E.hombre = hombre;
-  // enemigos desde ENEMIGO.LOC (8 registros de 30 B): Ex,Ey,Oex u16 + 12
-  // flags + vidaE (byte 18) + 10 + CLASE (byte 29). maxENE=74 pero el
-  // fichero solo tiene 8: los 66 restantes quedan muertos.
+  // enemigos desde ENEMIGO.LOC (la distribución SUBDIR, 2325 bytes):
+  // registros de 31 bytes — Ex,Ey,Oex u16 + 12 + vidaE@18 + 12 (EL,
+  // tipo_recibe, tipo_ataca, CLASE@30, alguien_al_lado). 75 enemigos
+  // (maxENE=74): el 75.º se ignora como hace el original.
   E.MALOplantilla = [];
   {
-    // ENEMIGO.LOC (de la distribución SUBDIR, 2325 bytes): registros de
-    // 31 bytes — Ex,Ey,Oex u16 + 12 + vidaE@18 + 12 (EL, tipo_recibe,
-    // tipo_ataca, CLASE@30, alguien_al_lado). 75 enemigos (maxENE=74).
     const loc = await fetchBuf('ENEMIGO.LOC');
     for (let i = 0; i < 74; i++) {
       const r = i * 31;
@@ -1388,7 +1387,7 @@ async function boot() {
         Ey: loc[r + 2] | (loc[r + 3] << 8),
         Oex: loc[r + 4] | (loc[r + 5] << 8),
         vidaE: loc[r + 18],
-        clase: loc[r + 29],
+        clase: loc[r + 30],
         secuenciaE: 0, E_ctrlcaida: 0,
         sentidoE: false, Aguardia: false, noguardia: false, ataca: false,
         ereposo: false, esaltando: false, ecae: false, muertoE: false,
