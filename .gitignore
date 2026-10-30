@@ -16,3 +16,5 @@ present-*.png
 hud.png
 e2e-frame.png
 primer-frame.png
+stdout.txt
+stderr.txt
