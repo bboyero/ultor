@@ -16,7 +16,7 @@ import { cargarDACs, creditos, presentacion, windows, config, opciones,
 const SC = {
   P: 0x19,
   ESC: 0x01, TAB: 0x0F, CTRL: 0x1D, ALT: 0x38, SPACE: 0x39,
-  ARR: 0x48, IZQ: 0x4B, DER: 0x4D, ABJ: 0x50, T: 0x14,
+  ARR: 0x48, IZQ: 0x4B, DER: 0x4D, ABJ: 0x50, T: 0x14, O: 0x18,
 };
 // Tiles (JUEGO.PAS)
 const BASE = 1, SOLIDO = 2, MORTAL = 3, DESLIZDER = 4, DESLIZIZQ = 5;
@@ -70,6 +70,7 @@ const E = {
   tmp_recibe: 0,     // tipo de golpe que he dado (0 puño, 1 patada, 3 barriga)
   mapeado: false,    // minimapa (TAB)
   traceando: false,  // overlay de depuración (tecla T, como el $14 del BACKUP)
+  msjtmp: '', ctrlmsjtmp: 100, // mensaje temporal de PONmsjTMP (0,166 durante 100 poneH)
   vecesparado: 0,    // frames de inactividad (bostezo a 128, picar a 250)
   puntos: 0,         // marcadores (puntos por golpes y enemigos)
   cronometro: 0,     // cuenta segundos (maxtime=1000 ≈ 16,7 min)
@@ -273,6 +274,17 @@ async function poneH(PHx, PHy, que, sprite) {
   }
   for (E.num = 0; E.num < E.MALO.length; E.num++) await MOVenemigo();
   if (E.mapeado) ponemapa(); // al final, como el BACKUP (el mapa tapa a los personajes)
+  PONmsjTMP();
+}
+
+// PONmsjTMP (BACKUP): mensaje temporal en (0,166) color 165 durante 100
+// llamadas a poneH. msjtmp se fija desde el arranque de partida ("TE HAS
+// FUGADO...") y desde las teclas TAB (MAPA), T (DEBUG INFO) y O (CPU).
+function PONmsjTMP() {
+  if (E.ctrlmsjtmp < 100) {
+    pontextXY(0, 166, E.msjtmp, 165);
+    E.ctrlmsjtmp++;
+  }
 }
 
 // enemigos: el bucle MOVenemigo del original, para las rutas que no pasan
@@ -1359,9 +1371,10 @@ async function tick() {
       else if (borde3()) { E.subiendo = true; await colgarse(false); await sube(); }
       else if (await haysuelo()) { E.subiendo = true; await saltoq(); E.subiendo = false; }
       // sin suelo: no saltar — el sensor de poneH lanzará la caída
-    } else if (E.keys[SC.TAB]) { E.mapeado = !E.mapeado; await dormir(100); }
+    } else if (E.keys[SC.TAB]) { E.mapeado = !E.mapeado; E.msjtmp = 'MAPA' + (E.mapeado ? ':ON' : ':OFF'); E.ctrlmsjtmp = 0; await dormir(100); }
     else if (E.keys[SC.P]) await pausa();
-    else if (E.keys[SC.T]) { E.traceando = !E.traceando; await dormir(250); } // $14 del BACKUP
+    else if (E.keys[SC.T]) { E.traceando = !E.traceando; E.msjtmp = 'DEBUG INFO:' + (E.traceando ? 'ON' : 'OFF'); E.ctrlmsjtmp = 0; await dormir(250); } // $14 del BACKUP
+    else if (E.keys[SC.O]) { E.msjtmp = 'CPU:' + E.fps; E.ctrlmsjtmp = 0; } // $18: el BACKUP medía por_ciento (calibrado); aquí fps
     else if (!E.reposo) await para();
     else await picando();
   } else if (E.corriendo) await carrera();
@@ -1389,7 +1402,7 @@ function initTeclado() {
     Escape: SC.ESC, Tab: SC.TAB, ControlLeft: SC.CTRL, ControlRight: SC.CTRL,
     AltLeft: SC.ALT, AltRight: SC.ALT, // el AltGr del teclado español es AltRight
     Space: SC.SPACE, ArrowUp: SC.ARR, ArrowLeft: SC.IZQ,
-    ArrowRight: SC.DER, ArrowDown: SC.ABJ, KeyT: SC.T,
+    ArrowRight: SC.DER, ArrowDown: SC.ABJ, KeyT: SC.T, KeyO: SC.O,
   };
   window.addEventListener('keydown', (e) => {
     if (map[e.code] !== undefined) { E.keys[map[e.code]] = 1; e.preventDefault(); }
@@ -1611,9 +1624,18 @@ async function iniciarPartida(soloIniciar) {
   document.body.classList.add('en-juego');
   Pfondo.fill(0);
   fondoCompleto();
-  ponPaleta(E.paletaJuego);
-  await fadeIN(600); // el original funde a la paleta del juego al empezar
+  // arranque de jugar() del BACKUP: un frame del nivel, la tabla periódica
+  // encima (el DAC2VGA('periodic.dac',46,0) del apaño de memoria), el
+  // mensaje de la historia y ponpaleta('paleta.l01') — SIN fundido: la
+  // paleta aparece de golpe (el fade_OUT del menú dejó la pantalla negra) y
+  // el delay(2000) deja ver el nivel antes de jugar
   await poneYsend(E.Hx, E.Hy, E.secuencia, 'ANDA');
+  mostrarDAC('PERIODIC.DAC', 46, 0);
+  E.msjtmp = 'TE HAS FUGADO, INTENTA SALIR DEL SISTEMA DE LAS CLOACAS';
+  E.ctrlmsjtmp = 0;
+  ponPaleta(E.paletaJuego); // aparece todo de golpe, como el ponpaleta del original
+  present();
+  await dormir(2000); // delay(2000) del BACKUP
   if (soloIniciar) return;
   // bucle del juego: ritmo frames_por_seg (26 por defecto, como el DOS)
   while (!E.salir) {
