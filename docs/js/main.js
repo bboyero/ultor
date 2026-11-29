@@ -835,6 +835,17 @@ async function sube() {
   ponefondoABAJO(16);
   E.subiendo = false;
   E.secuencia = 8;
+  // BUG del original (código muerto del BACKUP: el despacho de ARRIBA está
+  // comentado allí, así que el trepado nunca llegó a jugarse y el bug no se
+  // vio): la secuencia mueve el mundo una cantidad FIJA (64 px) sin comprobar
+  // dónde acaba el héroe. Si el trepado arranca con posenbaldosaY<>0 (lo
+  // normal en plena partida), el héroe quedaba FLOTANDO EN EL AIRE (posY<>0
+  // sobre baldosa vacía) hasta que el siguiente tick lo dejaba caer, y el
+  // trepado nunca verificaba el aterrizaje.
+  // SOLUCIÓN: al terminar la secuencia, reconciliar la posición con la física
+  // del juego — si no hay suelo sólido bajo los pies, lanzar la caída (cae)
+  // igual que haría el sensor de poneH, para que aterrice donde corresponde.
+  if (!(await haysuelo())) await cae();
 }
 
 // ---------------- combate ----------------
@@ -1444,6 +1455,28 @@ async function cargarGameOver() {
   } catch (e) { /* sin GAME.DAC el héroe muere sin pantalla de game over */ }
 }
 
+// Autosanado de cachés viejas del service worker: borra las cachés que no
+// correspondan a la versión actual de sw.js y recarga UNA vez por sesión.
+// Así, aunque el navegador tarde en renovar el SW (o un SW viejo rellene su
+// caché), esta misma sesión acaba corriendo el código nuevo — el cache-first
+// antiguo era el origen de "la paleta del menú mal" que volvía siempre.
+async function limpiarCachesViejas() {
+  try {
+    if (typeof caches === 'undefined' || typeof sessionStorage === 'undefined') return;
+    if (sessionStorage.getItem('ultor-caches-limpia')) return;
+    const txt = await (await fetch('sw.js')).text();
+    const m = txt.match(/const CACHE = '([^']+)'/);
+    if (!m) return;
+    const claves = await caches.keys();
+    const viejas = claves.filter((k) => k !== m[1]);
+    if (viejas.length) {
+      await Promise.all(viejas.map((k) => caches.delete(k)));
+      sessionStorage.setItem('ultor-caches-limpia', '1');
+      location.reload();
+    }
+  } catch (e) { /* sin sw.js o sin caches: nada que limpiar */ }
+}
+
 async function boot() {
   const [pal, mapaB, fondo, hombre, duna, panel, numero] = await Promise.all([
     fetchBuf('PALETA.L01'), fetchBuf('MAPA.DAT'), fetchBuf('FONDO.DAT'),
@@ -1536,6 +1569,7 @@ async function boot() {
     navigator.serviceWorker.register('sw.js').catch(() => {});
     navigator.serviceWorker.addEventListener('controllerchange', () => location.reload());
   }
+  limpiarCachesViejas().catch(() => {}); // autosanado: quita cachés de versiones viejas
   window.__E = E; window.__P = Pvirtual; // diagnóstico por CDP
   cargarSonido().catch(() => {}); // sin SONIDO.DAT el juego sigue mudo
   cargarGameOver(); // sin GAME.DAC el héroe muere sin pantalla de game over

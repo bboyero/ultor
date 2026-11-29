@@ -1,6 +1,10 @@
 // Service worker: ULTOR sin conexión (PWA instalable).
-// Cache-first con caché versionada (subir la versión SIEMPRE que cambie web/).
-const CACHE = 'ultor-v17';
+// NETWORK-FIRST: estando en línea SIEMPRE se sirve lo último del servidor y
+// la caché versionada queda como respaldo sin conexión. El cache-first
+// anterior servía código viejo indefinidamente si el navegador tardaba en
+// renovar el SW (la causa de "la paleta del menú mal" que volvía una y otra
+// vez). Subir la versión SIEMPRE que cambie cualquier archivo de docs/.
+const CACHE = 'ultor-v18';
 
 const CORE = [
   './', './index.html', './manifest.webmanifest',
@@ -30,11 +34,13 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
+  // red primero, caché solo si no hay red (y se rellena la caché de paso)
   e.respondWith(
-    caches.match(e.request).then((hit) =>
-      hit || fetch(e.request).then((res) => {
+    fetch(e.request).then((res) => {
+      if (res && res.ok) {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));
-        return res;
-      })));
+      }
+      return res;
+    }).catch(() => caches.match(e.request)));
 });

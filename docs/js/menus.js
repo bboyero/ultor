@@ -251,6 +251,12 @@ export async function windows() {
     }
   };
   window.addEventListener('keydown', fn);
+  // fillchar(VGA^,64000,#0) del BACKUP: SIN este borrado, el menú se dibujaba
+  // encima de la pantalla anterior (PRESENT al arrancar, TUMBA tras jugar) y
+  // sus píxeles fantasma se veían con la paleta del menú ("paleta mal").
+  // Solo config/opciones acababan limpios (su bucle hace fill), por eso el
+  // menú se veía bien únicamente al volver de ellos.
+  Pvirtual.fill(0);
   mostrarDAC('MENU1.DAC', 0, 0);
   preparaFuego();
   present();
