@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-# Convierte las pistas analizadas a web/assets/musica-<track>.mp3.
+# Convierte las pistas analizadas a docs/assets/musica-<track>.mp3.
 # Lee <pista>.json: si hay 'bucle' usa el recorte periodico, si hay 'una'
 # usa la cancion completa. ffmpeg con libmp3lame VBR q4 a 22050 mono.
 import json, os, subprocess, sys
 
 BASE = os.path.join(os.path.dirname(__file__), 'grabaciones')
-DEST = os.path.join(os.path.dirname(__file__), '..', 'web', 'assets')
+DEST = os.path.join(os.path.dirname(__file__), '..', 'docs', 'assets')
 
 pistas = sys.argv[1:] or ['creditos', 'menu', 'juego', 'muerte', 'final']
 for nombre in pistas:
