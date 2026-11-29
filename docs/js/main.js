@@ -780,13 +780,6 @@ function borde() {
   const col3 = (E.sentido ? E.mapaX + 11 : E.mapaX + 9) + (E.PosEnbaldosa > 10 ? 1 : 0);
   let b = caractEn(col3, E.mapaY + 4) === 0;
   if (E.PosEnbaldosa >= 10) b = false; // override final del BACKUP
-  // BUG del original (código muerto del BACKUP, nunca jugado): la repisa podía
-  // ser una baldosa FLOTANTE (aire debajo) y el héroe acababa trepado "en el
-  // aire", de pie sobre una baldosa suelta en mitad del vacío.
-  // SOLUCIÓN: solo se trepa a repisas con APOYO debajo (baldosa sólida en
-  // my+6) — es decir, a paredes de verdad — para que el aterrizaje sea una
-  // superficie real y no un bloque flotante.
-  if (b && caractEn(col3, E.mapaY + 6) === 0) b = false;
   return b;
 }
 function borde3() {
@@ -794,10 +787,7 @@ function borde3() {
   if (t1 !== BASE && t1 !== SOLIDO) return false;
   if (caractEn(E.mapaX + 10 + (E.PosEnbaldosa > 10 ? 1 : 0), E.mapaY + 6) !== 0) return false;
   const col3 = (E.sentido ? E.mapaX + 11 : E.mapaX + 9) + (E.PosEnbaldosa > 10 ? 1 : 0);
-  const b = caractEn(col3, E.mapaY + 5) === 0;
-  // mismo arreglo que en borde(): la repisa necesita apoyo (my+7) para no
-  // dejar al héroe en el aire sobre una baldosa flotante
-  return b && caractEn(col3, E.mapaY + 7) !== 0;
+  return caractEn(col3, E.mapaY + 5) === 0;
 }
 
 // colgarse: alineación del borde + animación COLG + (de4) sube el mundo 4
