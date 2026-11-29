@@ -827,36 +827,14 @@ async function sube() {
   ponefondoABAJO(7);
   await poneYsend(E.Hx - 3, E.Hy - 10, 0, 'SUBc');
   if (E.sentido) ponefondo(4); else ponefondoATRAS(4);
-  // BUG del original (código muerto del BACKUP): el último tramo movía el
-  // mundo 32 px DE GOLPE al terminar la animación del SUBd — durante los
-  // frames de la pose el héroe parecía flotar en el aire y al final el mundo
-  // "saltaba" debajo de él.
-  // SOLUCIÓN: repartir esos 32 px entre los frames del SUBd y dibujar la pose
-  // compensada en cada frame, de modo que los PIES del héroe siguen la repisa
-  // frame a frame (sube pegado a la pared). El total desplazado no cambia: el
-  // estado final es idéntico.
   E.secuencia = 0;
-  let bajado = 0;
   while (E.secuencia <= DIM.SUBd.F - 1) { // el BACKUP: <= F-1 (sin llamada final)
-    const paso = E.secuencia === 2 ? 12 : 10; // 10 + 10 + 12 = 32 px
-    ponefondoABAJO(paso / 2);
-    bajado += paso;
-    await poneYsend(E.Hx, E.Hy - 30 + bajado, E.secuencia, 'SUBd');
+    await poneYsend(E.Hx, E.Hy - 30, E.secuencia, 'SUBd');
     if (E.veces & 1) E.secuencia++;
   }
+  ponefondoABAJO(16);
   E.subiendo = false;
   E.secuencia = 8;
-  // BUG del original (código muerto del BACKUP: el despacho de ARRIBA está
-  // comentado allí, así que el trepado nunca llegó a jugarse y el bug no se
-  // vio): la secuencia mueve el mundo una cantidad FIJA (64 px) sin comprobar
-  // dónde acaba el héroe. Si el trepado arranca con posenbaldosaY<>0 (lo
-  // normal en plena partida), el héroe quedaba FLOTANDO EN EL AIRE (posY<>0
-  // sobre baldosa vacía) hasta que el siguiente tick lo dejaba caer, y el
-  // trepado nunca verificaba el aterrizaje.
-  // SOLUCIÓN: al terminar la secuencia, reconciliar la posición con la física
-  // del juego — si no hay suelo sólido bajo los pies, lanzar la caída (cae)
-  // igual que haría el sensor de poneH, para que aterrice donde corresponde.
-  if (!(await haysuelo())) await cae();
 }
 
 // ---------------- combate ----------------
