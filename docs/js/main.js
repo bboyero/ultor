@@ -705,11 +705,14 @@ function correIZQ() {
   ponefondoATRAS(4);
 }
 async function carrera() {
-  const d = DIM.CORRE;
   presentarFondo();
-  // el BACKUP: poneH (Hx-5, Hy, ...) — sin el -5 el corredor se descuadra
-  blitSprite(E.Hx - 5, E.Hy, E.hombre.subarray(d.off + d.X * d.Y * E.secuencia, d.off + d.X * d.Y * (E.secuencia + 1)), d.X, d.Y, !E.sentido);
-  await enemigos();
+  // el BACKUP llama a poneH (Hx-5, Hy, ...) también al correr: los sensores
+  // de suelo siguen activos y lanzan la caída al salir por un borde. El port
+  // dibujaba el sprite a pelo y por eso se corría por el aire y se podía
+  // saltar en el aire (glitch). Sin el -5 el corredor se descuadra.
+  await poneH(E.Hx - 5, E.Hy, E.secuencia, 'CORRE');
+  // pasos del original (poneH con accion=1 al correr)
+  if (E.secuencia === 4) play('paso1'); else if (E.secuencia === 0) play('paso2');
   ponPanel();
   present();
   E.veces++;
