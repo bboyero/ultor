@@ -3,6 +3,7 @@
 // opciones, pausa, abandonar, final y muerte.
 import { E, Pvirtual, present, dormir } from './main.js';
 import { empezarMusica, pararMusica } from './musica.js';
+import { play } from './sonido.js';
 
 const W = 320;
 const DACs = {};
@@ -260,6 +261,7 @@ export async function windows() {
     present();
     await dormir(1000 / 26);
   }
+  play('tie'); // el play(tie) del BACKUP al salir del menú (antes del case)
   await fadeOUT(400);
   Pvirtual.fill(0);
   return salida;
@@ -329,12 +331,15 @@ export async function opciones() {
 }
 
 export async function pausa() {
+  play('tie'); // el play(tie) del BACKUP antes de mostrar la pausa
   mostrarDAC('PAUSA.DAC', 115, 78);
   present();
   await esperaTecla();
+  play('tie');
 }
 
 export async function abandonar() {
+  play('tie');
   mostrarDAC('ABANDONA.DAC', 69, 56);
   present();
   let salir = false;
@@ -345,6 +350,7 @@ export async function abandonar() {
     };
     window.addEventListener('keydown', fn);
   });
+  play('tie');
   return salir;
 }
 
@@ -372,6 +378,58 @@ export async function muertePantalla() {
   await esperaTecla();
   await fadeOUT(600);
   Pvirtual.fill(0);
+}
+
+// quit2dos() del BACKUP (JUEGO.PAS:2827), la opción SALIR del menú:
+// play(laser) + video($13) + cortinilla de cierre (pantalla en color 15 con
+// dos líneas negras que se juntan en las filas 99-100 y un barrido negro por
+// esas filas), luego video($3): el mensaje del autor y "Liberar EMS: OK" se
+// ven un instante (el clrscr del original los borra en seguida) y quedan las
+// estadísticas. halt($66) = aquí simplemente se acaba (la página se queda
+// en el "modo texto", como el original se quedaba en el prompt de DOS).
+export async function quit2dos() {
+  // video($13): paleta por defecto del modo 13h — solo hacen falta el 0
+  // (negro) y el 15 (blanco) de la paleta VGA estándar
+  E.lut[0] = 0; E.lut[1] = 0; E.lut[2] = 0;
+  E.lut[15 * 4] = 255; E.lut[15 * 4 + 1] = 255; E.lut[15 * 4 + 2] = 255;
+  play('laser');
+  Pvirtual.fill(15);
+  present();
+  // cortinilla: las dos Hline del original bajan/suben hasta juntarse
+  for (let i = 0; i <= 98; i++) {
+    Pvirtual.fill(0, i * W, (i + 1) * W);            // línea negra que baja
+    Pvirtual.fill(0, (199 - i) * W, (200 - i) * W);  // línea negra que sube
+    present();
+    await dormir(1);
+  }
+  // barrido negro de los bordes hacia el centro por las filas 99-100
+  for (let i = 0; i <= 159; i++) {
+    Pvirtual[99 * W + i] = 0;
+    Pvirtual[100 * W + i] = 0;
+    Pvirtual[99 * W + 319 - i] = 0;
+    Pvirtual[100 * W + 319 - i] = 0;
+    present();
+    await dormir(1);
+  }
+  // video($3): "modo texto" — lienzo y controles fuera, texto blanco sobre negro
+  document.body.className = '';
+  for (const id of ['lienzo', 'tcontroles']) {
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
+  }
+  const t = document.createElement('pre');
+  t.style.cssText = 'position:fixed;inset:0;margin:0;padding:8px 12px;background:#000;'
+    + 'color:#fff;font:16px/1.2 "Courier New",monospace;white-space:pre;overflow:hidden;z-index:99;';
+  document.body.appendChild(t);
+  // el mensaje del autor y la liberación de EMS se ven un instante (el
+  // clrscr del original los borra en seguida al imprimir las estadísticas)
+  t.textContent = "Eso no esta bien :'(\nLiberar EMS: OK";
+  await dormir(500);
+  // estadísticas: veces = frames de partida; tiempo en centisegundos (el
+  // original lo mide por tics — aquí frames/fps); frs nunca se asigna en el
+  // BACKUP (queda a 0)
+  const cs = Math.round((E.veces * 100) / E.fps);
+  t.textContent = `Frames:${E.veces} Tiempo:${(cs / 100) | 0}.${cs % 100}\nFrs:0.00`;
 }
 
 export { mostrarDAC, pontextXY, esperaTecla };

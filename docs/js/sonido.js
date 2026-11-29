@@ -1,5 +1,6 @@
-// SONIDO.PAS → WebAudio. SONIDO.DAT = 13 muestras PCM 8 bits SIN signo
-// concatenadas (offsets de carga() de JUEGO.PAS). El GO.BAT arranca con
+// SONIDO.PAS → WebAudio. SONIDO.DAT = 18 muestras PCM 8 bits SIN signo
+// concatenadas (offsets de carga() de JUEGO.PAS: hand0..hand5; el bloque
+// hand4 añade golpe2/boing/tie y el hand5 laser/stop). El GO.BAT arranca con
 // hardware 0 (SB DMA) → 8 kHz (time_cte=256-1000000/8000 en SONIDO.PAS).
 // play() corta el sonido anterior: el original reprogramaba el timer INT8,
 // así que el nuevo sonido SIEMPRE pisa al que estaba sonando.
@@ -8,6 +9,8 @@ const MUESTRAS = [
   ['combat', 3432], ['combatG', 3641], ['pica', 1018], ['puno', 949],
   ['up', 938], ['dado', 3072], ['muerto', 7038], ['golpe1', 1641],
   ['golpe0', 2027],
+  ['golpe2', 4222], ['boing', 5216], ['tie', 6247], ['laser', 4681],
+  ['stop', 1520],
 ];
 
 let ctx = null;

@@ -130,11 +130,11 @@ E.MALO[0].vidaE = 0;
 for (let i = 0; i < 40; i++) await tick();
 console.log('enemigo 0: muertoE=%s', E.MALO[0].muertoE);
 if (!E.MALO[0].muertoE) { console.error('E_MUERTE FALLA'); process.exit(1); }
-// 14) sonido: las 13 muestras decodificadas y play() sin crash
+// 14) sonido: las 18 muestras decodificadas y play() sin crash
 const { numeroSamples, play } = await import('./js/sonido.js');
 console.log('sonido: %d muestras decodificadas', numeroSamples());
-if (numeroSamples() !== 13) { console.error('SONIDO FALLA'); process.exit(1); }
-for (const n of ['paso1', 'paso2', 'ahh', 'combat', 'combatG', 'puno', 'up', 'saltoF', 'golpe0', 'golpe1'])
+if (numeroSamples() !== 18) { console.error('SONIDO FALLA'); process.exit(1); }
+for (const n of ['paso1', 'paso2', 'ahh', 'combat', 'combatG', 'puno', 'up', 'saltoF', 'golpe0', 'golpe1', 'golpe2', 'boing', 'tie', 'laser', 'stop'])
   play(n); // el nuevo corta al anterior (semántica del original)
 console.log('play() sin errores');
 // 15) minimapa (TAB): punto blanco del héroe

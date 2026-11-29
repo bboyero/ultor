@@ -10,7 +10,7 @@ import { initTouch } from './entrada-tactil.js';
 import { pararMusica, empezarMusica } from './musica.js';
 import { cargarDACs, creditos, presentacion, windows, config, opciones,
   pausa, abandonar, final, muertePantalla, fadeOUT, fadeIN, ponPaleta,
-  mostrarDAC, pontextXY } from './menus.js';
+  mostrarDAC, pontextXY, quit2dos } from './menus.js';
 
 // Scancodes (POLL.PAS KeyTable)
 const SC = {
@@ -1557,7 +1557,7 @@ async function boot() {
       // BACKUP) para no perder teclas mientras carga el mp3
       const op = await windows();
       await pararMusica();
-      if (op === 3) break;              // salir (quit2dos)
+      if (op === 3) { await quit2dos(); break; } // salir (quit2dos del BACKUP)
       if (op === 2) { await config(); continue; }
       if (op === 4) { await opciones(); continue; }
       E.fase = 'juego';
