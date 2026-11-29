@@ -9,10 +9,12 @@ const TRACKS = {
   final: 'musica-final.mp3',   // enemywin.cmf (escapar)
   creditos: 'musica-creditos.mp3', // jerrylee.cmf (créditos)
 };
-// bucle por pista: lo que hace el original (verificado con grabaciones).
-// jerrylee suena UNA vez (~105 s) y luego silencio en PULSA PARA CONTINUAR.
+// bucle por pista: lo que hace el original (verificado con las capturas de
+// DOSBox del 28-nov): el menú toca baserhap UNA vez (~83 s) y se queda en
+// silencio; el juego/muerte/final reinician la pista cada ciclo del driver.
+// jerrylee suena UNA vez (~118 s) y luego silencio en PULSA PARA CONTINUAR.
 const LOOP = {
-  menu: true, juego: true, muerte: true, final: true, creditos: false,
+  menu: false, juego: true, muerte: true, final: true, creditos: false,
 };
 
 let actual = null;

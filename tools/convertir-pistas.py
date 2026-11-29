@@ -18,7 +18,13 @@ for nombre in pistas:
     if not fuente:
         print(nombre, ': sin recorte (bucle/una), se salta')
         continue
-    fuente = os.path.join(BASE, fuente)
+    # el analizador guarda la ruta tal cual se le paso: probar tal cual,
+    # relativa a grabaciones/ y el nombre solo
+    candidatos = [fuente, os.path.join(BASE, fuente), os.path.join(BASE, os.path.basename(fuente))]
+    fuente = next((c for c in candidatos if os.path.exists(c)), None)
+    if not fuente:
+        print(nombre, ': no encuentro', info.get('bucle') or info.get('una'), 'se salta')
+        continue
     salida = os.path.join(DEST, 'musica-' + nombre + '.mp3')
     cmd = ['ffmpeg', '-y', '-i', fuente, '-codec:a', 'libmp3lame', '-q:a', '4',
            '-ar', '22050', '-ac', '1', salida]

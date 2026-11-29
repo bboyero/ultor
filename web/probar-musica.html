@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ULTOR — probar música</title>
+<style>
+  body { font-family: sans-serif; background: #10141c; color: #d8dde6; margin: 0;
+         display: flex; flex-direction: column; align-items: center; padding: 40px 16px; }
+  h1 { font-size: 20px; margin-bottom: 4px; }
+  p.sub { color: #8a93a3; font-size: 13px; margin: 0 0 28px; }
+  .pista { display: flex; align-items: center; gap: 14px; background: #1a2130;
+           border: 1px solid #2c3648; border-radius: 10px; padding: 16px 20px;
+           width: min(420px, 92vw); margin-bottom: 12px; }
+  .pista .info { flex: 1; }
+  .pista .nombre { font-weight: bold; }
+  .pista .detalle { color: #8a93a3; font-size: 12px; margin-top: 2px; }
+  button { background: #3d6dd8; color: #fff; border: 0; border-radius: 8px;
+           padding: 10px 18px; font-size: 14px; cursor: pointer; min-width: 90px; }
+  button.parar { background: #5a2d3b; }
+  .estado { text-align: center; color: #7fb07f; font-size: 13px; min-height: 18px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>ULTOR — música grabada del original</h1>
+<p class="sub">Pistas extraídas de las capturas de DOSBox (24-nov-2026)</p>
+
+<div class="pista">
+  <div class="info">
+    <div class="nombre">Muerte (crowley.cmf)</div>
+    <div class="detalle">bucle 66,4 s · suena al morir / tiempo agotado</div>
+  </div>
+  <button data-track="muerte">▶ Reproducir</button>
+</div>
+
+<div class="pista">
+  <div class="info">
+    <div class="nombre">Final (enemywin.cmf)</div>
+    <div class="detalle">bucle 257,6 s · suena al escapar</div>
+  </div>
+  <button data-track="final">▶ Reproducir</button>
+</div>
+
+<div class="estado" id="estado"></div>
+
+<script>
+const estado = document.getElementById('estado');
+let actual = null;
+document.querySelectorAll('button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const track = btn.dataset.track;
+    if (actual && actual.dataset.track === track && !actual.paused) {
+      actual.pause();
+      estado.textContent = '';
+      btn.textContent = '▶ Reproducir';
+      btn.classList.remove('parar');
+      return;
+    }
+    if (actual) {
+      actual.pause();
+      const b2 = document.querySelector('button[data-track="' + actual.dataset.track + '"]');
+      b2.textContent = '▶ Reproducir';
+      b2.classList.remove('parar');
+    }
+    actual = new Audio('assets/musica-' + track + '.mp3');
+    actual.loop = true;
+    actual.volume = 0.6;
+    actual.dataset.track = track;
+    actual.play().then(() => {
+      estado.textContent = 'Sonando: ' + track + ' (bucle)';
+      btn.textContent = '⏸ Parar';
+      btn.classList.add('parar');
+    }).catch((e) => {
+      estado.textContent = 'Fallo al reproducir: ' + e.message;
+    });
+  });
+});
+</script>
+</body>
+</html>
