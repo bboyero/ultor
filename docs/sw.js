@@ -4,7 +4,7 @@
 // anterior servía código viejo indefinidamente si el navegador tardaba en
 // renovar el SW (la causa de "la paleta del menú mal" que volvía una y otra
 // vez). Subir la versión SIEMPRE que cambie cualquier archivo de docs/.
-const CACHE = 'ultor-v18';
+const CACHE = 'ultor-v19';
 
 const CORE = [
   './', './index.html', './manifest.webmanifest',

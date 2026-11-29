@@ -32,13 +32,14 @@ await dormir(100);
 const BASE = 1, SOLIDO = 2;
 const caractAt = (x, y) => E.caract[y * E.largo + x];
 
-// escanear un sitio con borde() verdadero y suelo bajo los pies
+// escanear un sitio con borde() verdadero y suelo bajo los pies (incluida la
+// condición del fix: la repisa necesita apoyo debajo, baldosa en my+6)
 let sitio = null;
 for (let my = 0; my < E.alto - 9 && !sitio; my++)
   for (let mx = 0; mx < E.largo - 11 && !sitio; mx++) {
     if (caractAt(mx + 11, my + 5) === BASE || caractAt(mx + 11, my + 5) === SOLIDO) {
       if (caractAt(mx + 10, my + 5) === 0 && caractAt(mx + 11, my + 4) === 0 &&
-          caractAt(mx + 10, my + 9) !== 0) sitio = [mx, my];
+          caractAt(mx + 10, my + 9) !== 0 && caractAt(mx + 11, my + 6) !== 0) sitio = [mx, my];
     }
   }
 if (!sitio) { console.error('NO HAY SITIOS DE TREPADO'); process.exit(1); }
