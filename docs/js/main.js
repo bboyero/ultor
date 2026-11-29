@@ -827,12 +827,23 @@ async function sube() {
   ponefondoABAJO(7);
   await poneYsend(E.Hx - 3, E.Hy - 10, 0, 'SUBc');
   if (E.sentido) ponefondo(4); else ponefondoATRAS(4);
+  // BUG del original (código muerto del BACKUP): el último tramo movía el
+  // mundo 32 px DE GOLPE al terminar la animación del SUBd — durante los
+  // frames de la pose el héroe parecía flotar en el aire y al final el mundo
+  // "saltaba" debajo de él.
+  // SOLUCIÓN: repartir esos 32 px entre los frames del SUBd y dibujar la pose
+  // compensada en cada frame, de modo que los PIES del héroe siguen la repisa
+  // frame a frame (sube pegado a la pared). El total desplazado no cambia: el
+  // estado final es idéntico.
   E.secuencia = 0;
+  let bajado = 0;
   while (E.secuencia <= DIM.SUBd.F - 1) { // el BACKUP: <= F-1 (sin llamada final)
-    await poneYsend(E.Hx, E.Hy - 30, E.secuencia, 'SUBd');
+    const paso = E.secuencia === 2 ? 12 : 10; // 10 + 10 + 12 = 32 px
+    ponefondoABAJO(paso / 2);
+    bajado += paso;
+    await poneYsend(E.Hx, E.Hy - 30 + bajado, E.secuencia, 'SUBd');
     if (E.veces & 1) E.secuencia++;
   }
-  ponefondoABAJO(16);
   E.subiendo = false;
   E.secuencia = 8;
   // BUG del original (código muerto del BACKUP: el despacho de ARRIBA está
