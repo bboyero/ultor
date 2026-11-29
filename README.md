@@ -89,12 +89,22 @@ juego) y se convierten a mp3 en bucle:
 
 ## Fidelidad con el original
 
-El port se escribe contra **`ultor-original/ULTORFNT/BACKUP/`** — la fuente
-final del juego (menús, música por INT 80h, enemigos, colisiones por el array
-`caract`). OJO: `ultor-original/disk3/` es una versión ANTIGUA distinta (su
-colisión por bits altos de la baldosa ni siquiera encaja con el MAPA.DAT
-distribuido). En el BACKUP, los comentarios `{x}` marcan valores viejos: el
-valor vigente es el del código.
+El código bueno del original es **`ultor-original/ULTORFNT/BACKUP/`** — la
+fuente FINAL con la que se compiló el juego distribuido (menús, música por
+INT 80h, los 75 enemigos, colisiones por el array `caract`). El port se
+escribe exclusivamente contra esta fuente.
+
+OJO: `ultor-original/disk3/` es una versión ANTIGUA e incompleta — sin menús
+ni música, con 10 enemigos y con la colisión por bits altos de la baldosa,
+que ni siquiera encaja con el MAPA.DAT que se distribuyó. No usar como
+referencia.
+
+En el BACKUP, los comentarios `{x}` del autor marcan valores viejos: el valor
+vigente es el del código (p. ej. `if posenbaldosaY>4 then inc(aux2,largo);{6}`
+— el 6 era el valor antiguo).
+
+El repositorio con las fuentes originales es **privado**; este repo público
+solo contiene el port.
 
 ## Despliegue
 
