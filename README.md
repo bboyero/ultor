@@ -22,6 +22,19 @@ y abrir `http://localhost:8000/` (Chrome o Firefox).
 
 ## Controles
 
+### Menús
+
+| Tecla | Acción |
+|---|---|
+| Cualquier tecla | Pasar de «PULSA PARA CONTINUAR» al menú |
+| 3 | JUGAR |
+| 1 | CONFIG |
+| 2 | OPCIONES |
+| 5 o ESC | SALIR |
+| S / N | En el aviso de abandono: sí (salir) / no (seguir) |
+
+### En partida
+
 | Tecla | Acción |
 |---|---|
 | ← → | Moverse (8 direcciones, estilo Jet Set Willy) |
