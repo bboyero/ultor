@@ -57,7 +57,8 @@ export async function cargarDACs() {
   try { fuente = await fetchBuf('MINI.DAT'); } catch (e) { /* sin fuente */ }
 }
 
-// DAC2VGA: putico con 0 transparente y color-5 (la semántica del original)
+// DAC2VGA: putico con 0 transparente y el color TAL CUAL (el PUTICO.ASM del
+// original no resta 5 — la resta desplazaba los colores de todos los menús)
 function mostrarDAC(nombre, x, y) {
   const d = DACs[nombre];
   if (!d) return;
@@ -68,7 +69,7 @@ function mostrarDAC(nombre, x, y) {
       if (v !== 0) {
         const px = x + b, py = y + a;
         if (px >= 0 && px < W && py >= 0 && py < 200)
-          Pvirtual[py * W + px] = Math.max(1, v - 5);
+          Pvirtual[py * W + px] = v;
       }
     }
 }
@@ -238,6 +239,7 @@ export async function presentacion() {
 }
 
 export async function windows() {
+  empezarMusica('menu'); // el playFM('baserhap') del BACKUP, dentro de windows
   // listener ANTES del fadeIN (las teclas pueden llegar durante el fundido)
   let salida = 0;
   const fn = (e) => {
@@ -353,14 +355,13 @@ export async function final() {
   mostrarDAC('FINAL.DAC', 0, 0);
   await fadeIN();
   E.salir = true;
+  E.resumen = false; // en la salida del nivel no hay tumba (BACKUP final())
   await esperaTecla();
   mostrarDAC('GAME.DAC', 35, 50);
   present();
   await dormir(2000);
-  // estadísticas en la tumba
-  mostrarDAC('TUMBA.DAC', 0, 0);
-  present();
-  await dormir(500);
+  // la tumba con las estadísticas la pinta jugar() al acabar (main.js),
+  // solo si resumen — aquí no (el BACKUP no la muestra en la victoria)
 }
 
 export async function muertePantalla() {
@@ -373,4 +374,4 @@ export async function muertePantalla() {
   Pvirtual.fill(0);
 }
 
-export { mostrarDAC, pontextXY };
+export { mostrarDAC, pontextXY, esperaTecla };

@@ -10,7 +10,7 @@ import { initTouch } from './entrada-tactil.js';
 import { pararMusica, empezarMusica } from './musica.js';
 import { cargarDACs, creditos, presentacion, windows, config, opciones,
   pausa, abandonar, final, muertePantalla, fadeOUT, fadeIN, ponPaleta,
-  mostrarDAC } from './menus.js';
+  mostrarDAC, pontextXY } from './menus.js';
 
 // Scancodes (POLL.PAS KeyTable)
 const SC = {
@@ -69,6 +69,7 @@ const E = {
   atacando: false,   // el héroe está dando un golpe
   tmp_recibe: 0,     // tipo de golpe que he dado (0 puño, 1 patada, 3 barriga)
   mapeado: false,    // minimapa (TAB)
+  traceando: false,  // overlay de depuración (tecla T, como el $14 del BACKUP)
   vecesparado: 0,    // frames de inactividad (bostezo a 128, picar a 250)
   puntos: 0,         // marcadores (puntos por golpes y enemigos)
   cronometro: 0,     // cuenta segundos (maxtime=1000 ≈ 16,7 min)
@@ -76,6 +77,8 @@ const E = {
   enemigo: null,     // ENEMIGO.DAT crudo (sprites de los malos, 3 clases)
   ultimaAC: -1,      // (cronometro div 16) del último repintado del crono
   MALOSmuertos: 0,
+  vidaEBarra: 0,     // vidaE del último enemigo golpeado (la barra persiste en el VGA del original)
+  resumen: false,    // jugar(): si true, TUMBA con estadísticas al acabar (final() lo pone a false)
   numero: null,      // NUMERO.DAT: 10 dígitos de 8x8 (64 B cada uno)
   gameover: null,    // GAME.DAC decodificado (249x74) para la muerte
   acelerado: false, // tests de Node: los bucles de animación no duermen
@@ -109,7 +112,9 @@ function blitSprite(dx, dy, datos, X, Y, flip) {
 }
 
 function Hline(x, y, c, l) {
-  for (let i = 0; i < l; i++) putPixel(x + i, y, c);
+  // REP STOSW del original (AX=c): parejas (c, c>>8) — las barras van
+  // punteadas (verificado en las capturas del DOS: 134,0,134,0...)
+  for (let i = 0; i < l; i++) putPixel(x + i, y, (i & 1) ? (c >> 8) : c);
 }
 
 // ---------------- fondo ----------------
@@ -148,7 +153,8 @@ function caractEn(x, y) { return E.caract[y * E.largo + x]; }
 // derecha). Refill de la columna x=318 con la estructura exacta del original.
 function ponefondo(avances) {
   for (let rep = 0; rep < avances; rep++) {
-    if (essolido() && !E.subiendo) return;
+    for (const m of E.MALO) if (m.alguien_al_lado === 1) return; // el duelo bloquea el scroll
+    if (essolido(true) && !E.subiendo) return;
     E.PX += 2;
     scrollH(Pfondo);
     const px = E.PosEnbaldosa, py = E.PosEnbaldosaY;
@@ -174,7 +180,8 @@ function ponefondo(avances) {
 // ponefondoATRAS: mundo retrocede (cámara a la izquierda). Refill columna 0.
 function ponefondoATRAS(avances) {
   for (let rep = 0; rep < avances; rep++) {
-    if (essolido() && !E.subiendo) return;
+    for (const m of E.MALO) if (m.alguien_al_lado === 2) return; // el duelo bloquea el scroll
+    if (essolido(false) && !E.subiendo) return;
     E.PX -= 2;
     scrollAtras(Pfondo);
     E.PosEnbaldosa -= 2;
@@ -198,13 +205,15 @@ function ponefondoATRAS(avances) {
 
 // ---------------- sensores ----------------
 
-function essolido() {
+// essolido(ladoDER): essolidoDER/essolidoIZQ del BACKUP — la sonda derecha
+// mira SIEMPRE la columna +1; la izquierda solo -1 si posenbaldosa==0
+function essolido(ladoDER) {
   const { mapaX, mapaY, PosEnbaldosa, PosEnbaldosaY } = E;
   let col = mapaX + 10;
-  if (E.sentido) col++; else if (PosEnbaldosa === 0) col--;
+  if (ladoDER) col++; else if (PosEnbaldosa === 0) col--;
   let fila = mapaY + 8;
   if (E.subiendo) fila -= 4;
-  if (PosEnbaldosaY > 6) fila++;
+  if (PosEnbaldosaY > 4) fila++; // el BACKUP: >4 (el {6} del Pascal era el valor viejo)
   for (let i = 0; i < 3; i++)
     if (caractEn(col, fila - i) === SOLIDO) return true;
   return false;
@@ -216,16 +225,17 @@ function essolidoUP() {
 }
 
 // haysuelo: suelo = baldosa no vacía JUSTO en la fila de baldosa (posenbaldosaY=0)
+// con el +1 de columna del BACKUP (if posenbaldosa>10 then inc(aux2))
 async function haysuelo() {
-  const t = caractEn(E.mapaX + 10, E.mapaY + 9);
+  const t = caractEn(E.mapaX + 10 + (E.PosEnbaldosa > 10 ? 1 : 0), E.mapaY + 9);
   if (t === MORTAL) { E.vida = 0; await actualizaVIDA(); }
   return t !== 0 && E.PosEnbaldosaY === 0;
 }
 
 // poneH: héroe + sensores + enemigos (el corazón del frame del original:
-// primero el héroe, luego los sensores que pueden salir, luego MOVenemigo)
+// primero el héroe, luego los sensores que pueden salir, luego MOVenemigo,
+// y ponemapa AL FINAL como en el BACKUP — el mapa se dibuja encima)
 async function poneH(PHx, PHy, que, sprite) {
-  if (E.mapeado) ponemapa();
   const d = DIM[sprite];
   const off = d.off + d.X * d.Y * que;
   blitSprite(PHx, PHy, E.hombre.subarray(off, off + d.X * d.Y), d.X, d.Y, !E.sentido);
@@ -234,19 +244,48 @@ async function poneH(PHx, PHy, que, sprite) {
     if (E.PosEnbaldosaY !== 0) { E.BAJAalturas = 0; await cae(); return; }
     if (t === 0) { E.BAJAalturas = 0; await cae(); return; }
     if (t === MORTAL) { E.vida = 0; await actualizaVIDA(); }
-    else if (t === DESLIZDER) { ponefondo(2); return; }
-    else if (t === DESLIZIZQ) { ponefondoATRAS(2); return; }
+    else if (t === DESLIZDER) { ponefondo(2); }
+    else if (t === DESLIZIZQ) { ponefondoATRAS(2); }
     else if (t === 255) { await final(); } // salida: la baldosa de salida del nivel
   }
+  // overlay traceando (tecla T): los mismos valores que el BACKUP en poneH
+  if (E.traceando) {
+    const d = DIM[sprite];
+    const t = nroBaldosa(E.mapaX + 10 + (E.PosEnbaldosa > 10 ? 1 : 0), E.mapaY + 9);
+    pontextXY(305, 0, String(t), 55);
+    pontextXY(305, 7, String(E.mapaX + 10), 55);
+    pontextXY(305, 15, String(E.mapaY + 9), 55);
+    pontextXY(305, 23, String(E.PosEnbaldosa), 119);
+    pontextXY(305, 31, String(E.PosEnbaldosaY), 119);
+    pontextXY(305, 39, String(PHx), 255);
+    pontextXY(305, 47, String(PHy), 255);
+    pontextXY(285, 55, String(d.X), 255);
+    pontextXY(295, 55, String(d.Y), 255);
+    pontextXY(305, 55, String(E.secuencia), 255);
+    pontextXY(305, 63, '0', 55);      // emserror
+    pontextXY(300, 71, '0', 55);      // handGRactual
+    pontextXY(295, 79, '0', 100);     // maxavail
+    pontextXY(295, 87, '0', 100);     // EMSdisponible
+    pontextXY(295, 95, String(E.veces), 115);
+    pontextXY(300, 103, String(E.fps), 115);   // por_ciento
+    pontextXY(300, 111, '0', 65);     // retardo
+    pontextXY(295, 119, String(E.cronometro), 77);
+  }
   for (E.num = 0; E.num < E.MALO.length; E.num++) await MOVenemigo();
+  if (E.mapeado) ponemapa(); // al final, como el BACKUP (el mapa tapa a los personajes)
 }
 
 // enemigos: el bucle MOVenemigo del original, para las rutas que no pasan
 // por poneH (frame, carrera, combate, silencio, caída)
 async function actualizaVIDA() {
   if (E.vida < 0) E.vida = 0;
-  Hline(0, 180, 255, 25 * 4);
-  Hline(0, 180, 98, E.vida * 4);
+  // BACKUP actualizaVIDA: 4 filas en y=190, x=1, color por vida div 5
+  const colores = [32, 59, 69, 84, 96, 96];
+  const cv = colores[Math.min(5, (E.vida / 5) | 0)];
+  for (let i = 0; i < 4; i++) {
+    Hline(1, 190 + i, 255, 25 * 4);
+    Hline(1, 190 + i, cv, E.vida * 4);
+  }
   if (E.vida === 0) await muerte();
 }
 
@@ -302,8 +341,8 @@ function ponemapa() {
         if (t === SOLIDO) Vmapa[y * E.largo + x] = 200;
         else if (t === BASE) Vmapa[y * E.largo + x] = 145;
         else if (t === MORTAL) Vmapa[y * E.largo + x] = 32;
-        else if (t === DESLIZDER) Vmapa[y * E.largo + x] = 183;
-        else if (t === DESLIZIZQ) Vmapa[y * E.largo + x] = 120;
+        else if (t === DESLIZDER || t === DESLIZIZQ) Vmapa[y * E.largo + x] = 183; // ambos 183 en el BACKUP
+        else if (t === 255) Vmapa[y * E.largo + x] = 88; // salida
       }
   }
   for (let y = 0; y < E.alto; y++)
@@ -319,15 +358,14 @@ function ponemapa() {
   Pvirtual[(E.mapaY + 8) * W + E.mapaX + 10] = 255;
 }
 
-// girar de sentido (3 frames de GIRA)
+// girar de sentido (3 frames de GIRA — sin llamada final: en el BACKUP está
+// comentada; añadirla dibujaba un frame fuera del sprite, el glitch del giro)
 async function gira() {
   let secuencia = 0;
   while (secuencia <= DIM.GIRA.F - 1) {
-    poneYsend(E.Hx + 3, E.Hy, secuencia, 'GIRA');
+    await poneYsend(E.Hx + 3, E.Hy, secuencia, 'GIRA');
     if (E.veces & 1) secuencia++;
-    await dormir();
   }
-  poneYsend(E.Hx + 3, E.Hy, secuencia, 'GIRA');
   E.secuencia = 8; E.sentido = !E.sentido;
 }
 
@@ -335,18 +373,16 @@ async function gira() {
 async function arranca() {
   E.secuencia = 0;
   while (E.secuencia <= DIM.BEGIN.F - 1) {
-    poneYsend(E.Hx, E.Hy, E.secuencia, 'BEGIN');
+    await poneYsend(E.Hx, E.Hy, E.secuencia, 'BEGIN');
     if (E.veces & 1) { E.secuencia++; if (E.sentido) ponefondo(1); else ponefondoATRAS(1); }
-    await dormir();
   }
   E.reposo = false; E.secuencia = 0;
 }
 async function para() {
   E.secuencia = 0;
   while (E.secuencia <= DIM.END.F - 1) {
-    poneYsend(E.Hx, E.Hy, E.secuencia, 'END');
+    await poneYsend(E.Hx, E.Hy, E.secuencia, 'END');
     if (E.veces & 1) { E.secuencia++; if (E.sentido) ponefondo(1); else ponefondoATRAS(1); }
-    await dormir();
   }
   E.reposo = true; E.secuencia = 8;
 }
@@ -417,6 +453,9 @@ async function cae() {
 // filas 174-175 (visibles con la duna arriba, como en el BACKUP)
 function ponefondoARRIBA(avances) {
   for (let rep = 0; rep < avances; rep++) {
+    // el BACKUP: if haysuelo then exit — al aterrizar el scroll se detiene
+    const t = caractEn(E.mapaX + 10 + (E.PosEnbaldosa > 10 ? 1 : 0), E.mapaY + 9);
+    if (t !== 0 && E.PosEnbaldosaY === 0) return;
     scrollARRIBA(Pfondo);
     E.PY += 2;
     const px = E.PosEnbaldosa, py = E.PosEnbaldosaY;
@@ -479,16 +518,20 @@ function ponefondoABAJO(avances) {
   }
 }
 
-// poneYsend: copia fondo→virtual, duna, sprite y presenta (1 "vez")
+// poneYsend: copia fondo→virtual, duna, sprite y presenta (1 "vez" del juego)
+// Cada frame de animación dura 1 frame de juego (26 fps, como el DOS): sin
+// esta espera las secuencias (golpes, saltos, MUE...) se ejecutan en ráfaga.
 async function poneYsend(HX, HY, que, sprite) {
   presentarFondo();
   await poneH(HX, HY, que, sprite);
   ponPanel();
   present();
   E.veces++;
+  await dormir(1000 / E.fps);
 }
 
 // dibujarFrame: como poneYsend pero el héroe no pasa sensores (cayendo=true)
+// — con el mismo ritmo de 1 frame de juego por frame de animación
 async function dibujarFrame(sprite, que, HX, HY) {
   const d = DIM[sprite];
   presentarFondo();
@@ -497,27 +540,49 @@ async function dibujarFrame(sprite, que, HX, HY) {
   ponPanel();
   present();
   E.veces++;
+  await dormir(1000 / E.fps);
 }
 
 // ---------------- duna / panel / present ----------------
 
 // presentarFondo: como el original (move32(Pfondo,Pvirtual) + ponduna +
-// movedes0): la duna se dibuja ENCIMA de las baldosas, cubriendo las filas
-// 0..99 — y solo si mapaY < profundo(8), como el BACKUP
+// movedes0): ponduna llena Pparallax SIEMPRE; movedes0 copia ENMASCARADO
+// (solo donde el destino está vacío) 101 filas EN LA FILA 0 del virtual
+// (parallaxDES:=Pvirtual del BACKUP — el {inc 320*75} está comentado en el
+// Pascal), solo si mapaY < profundo(8)
+const Pparallax = new Uint8Array(W * 101);
+
 function presentarFondo() {
   Pvirtual.set(Pfondo.subarray(0, MAXY * W));
   ponDuna();
 }
 
 function ponDuna() {
-  // Solo las 75 primeras filas de la duna (cielo + montaña): la captura del
-  // juego original muestra el techo de la alcantarilla a partir de la fila
-  // ~75, no tapado por la montaña. Y solo si mapaY < profundo (8).
-  if (E.mapaY >= 8) return;
+  // ponduna (BACKUP): 100 filas de DUNA2.DAT (640x100) a Pparallax
   const c = E.ctrduna;
-  for (let i = 0; i < 75; i++) {
+  for (let i = 0; i < 100; i++) {
     const src = i * 640 + c;
-    for (let x = 0; x < W; x++) Pvirtual[i * W + x] = E.duna[src + x];
+    const dst = i * W;
+    for (let x = 0; x < W; x++) Pparallax[dst + x] = E.duna[src + x];
+  }
+  if (E.mapaY >= 8) return; // movedes0 solo con mapaY < profundo (8)
+  // movedes0 (MOVEDES0.ASM): por dword — si el dword destino es 0 se copia
+  // entero; si no, por byte solo donde el byte destino es 0
+  for (let i = 0; i < 101; i++) {
+    const doff = i * W, soff = i * W;
+    for (let x = 0; x < W; x += 4) {
+      const vacio = Pvirtual[doff + x] === 0 && Pvirtual[doff + x + 1] === 0 &&
+                    Pvirtual[doff + x + 2] === 0 && Pvirtual[doff + x + 3] === 0;
+      if (vacio) {
+        Pvirtual[doff + x] = Pparallax[soff + x];
+        Pvirtual[doff + x + 1] = Pparallax[soff + x + 1];
+        Pvirtual[doff + x + 2] = Pparallax[soff + x + 2];
+        Pvirtual[doff + x + 3] = Pparallax[soff + x + 3];
+      } else {
+        for (let k = 0; k < 4; k++)
+          if (Pvirtual[doff + x + k] === 0) Pvirtual[doff + x + k] = Pparallax[soff + x + k];
+      }
+    }
   }
 }
 
@@ -525,11 +590,12 @@ function ponPanel() {
   // el original hace fillchar(negro) antes del DAC2VGA: la base del panel
   // es negra (los píxeles 0 del arte no dejan ver el juego detrás)
   Pvirtual.fill(0, 176 * W, 200 * W);
-  // PANEL.DAC en (0,176) con semántica putico (0 transparente, color-5)
+  // PANEL.DAC en (0,176) con semántica putico (0 transparente, color CRUDO —
+  // el asm del BACKUP no resta 5)
   for (let a = 0; a < 24; a++)
     for (let b = 0; b < W; b++) {
       const v = E.panel[a * W + b];
-      if (v !== 0) Pvirtual[(176 + a) * W + b] = Math.max(1, v - 5);
+      if (v !== 0) Pvirtual[(176 + a) * W + b] = v;
     }
   // vida: 4 filas en y=190, color por vida div 5 (BACKUP actualizaVIDA)
   const colores = [32, 59, 69, 84, 96, 96];
@@ -540,22 +606,26 @@ function ponPanel() {
     Hline(104, 190 + i, 255, 62);
     Hline(104, 190 + i, 145, ((1000 - E.cronometro) / 16) | 0);
   }
-  // vida del enemigo actual: 4 filas en y=195 (BACKUP actualizaVIDA_E)
-  const ve = E.num < E.MALO.length ? Math.max(0, E.MALO[E.num].vidaE) : 0;
-  for (let i = 0; i < 4; i++) { Hline(1, 195 + i, 255, 100); Hline(1, 195 + i, 145, ve * 4); }
-  // marcadores: puntos en (225,188) con NUMERO.DAT (dígitos 8x8, -5 como los sprites)
-  if (E.numero) {
-    let s = String(E.puntos);
-    while (s.length < 8) s = '0' + s;
-    for (let i = 0; i < 8; i++) {
-      const ch = s.charCodeAt(i) - 48;
-      if (ch < 0 || ch > 9) continue;
-      for (let a = 0; a < 8; a++)
-        for (let b = 0; b < 8; b++) {
-          const v = E.numero[ch * 64 + a * 8 + b];
-          if (v !== 0) Pvirtual[(188 + a) * W + 225 + 8 * i + b] = v - 5;
-        }
-    }
+  // vida del enemigo golpeado: persiste (VGA del original)
+  for (let i = 0; i < 4; i++) { Hline(1, 195 + i, 255, 100); Hline(1, 195 + i, 145, E.vidaEBarra * 4); }
+  // marcadores: puntos en (225,188) con NUMERO.DAT (colores crudos)
+  dibujarNumero(225, 188, E.puntos, 8);
+}
+
+// dibujarNumero: dígitos de NUMERO.DAT en (x,y) con ceros a la izquierda
+// (el putico del BACKUP copia el color crudo, sin restar 5)
+function dibujarNumero(x, y, n, digitos) {
+  if (!E.numero) return;
+  let s = String(n);
+  while (s.length < digitos) s = '0' + s;
+  for (let i = 0; i < digitos; i++) {
+    const ch = s.charCodeAt(i) - 48;
+    if (ch < 0 || ch > 9) continue;
+    for (let a = 0; a < 8; a++)
+      for (let b = 0; b < 8; b++) {
+        const v = E.numero[ch * 64 + a * 8 + b];
+        if (v !== 0) Pvirtual[(y + a) * W + x + 8 * i + b] = v;
+      }
   }
 }
 
@@ -576,8 +646,14 @@ function present() {
 // frame: un fotograma del salto (scroll horizontal + vertical + sprite SALTA)
 async function frame() {
   const av = E.corriendo ? 2 : 1;
-  if (E.sentido) { ponefondo(av); if (E.corriendo) ponefondo(1); }
-  else { ponefondoATRAS(av); if (E.corriendo) ponefondoATRAS(1); }
+  // el BACKUP: 1 px SIEMPRE y el avance extra solo corriendo Y pulsando ARRIBA
+  if (E.sentido) {
+    ponefondo(1);
+    if (E.corriendo && E.keys[SC.ARR]) ponefondo(av);
+  } else {
+    ponefondoATRAS(1);
+    if (E.corriendo && E.keys[SC.ARR]) ponefondoATRAS(av);
+  }
   if (E.secuencia < 4) ponefondoABAJO(av); else ponefondoARRIBA(av);
   const d = DIM.SALTA;
   presentarFondo();
@@ -607,10 +683,14 @@ async function saltoq() {
     await poneYsend(E.Hx + 3, E.Hy - 8, E.secuencia, 'SALTQ');
     if (E.veces & 1) E.secuencia++;
   }
+  play('up');
+  E.saltando = true; // el BACKUP lo pone aquí (tras el primer tramo)
   for (let i = 0; i < 4; i++) {
     ponefondoABAJO(1);
     await poneYsend(E.Hx + 3, E.Hy - 8, E.secuencia, 'SALTQ');
   }
+  E.saltando = false; // el final del saltoq del BACKUP — si no, los sensores
+                      // de suelo quedan desactivados y se corre por el aire
 }
 
 // carrera (ESPACIO): corre con el sprite CORRE y avanza 4px por frame
@@ -627,7 +707,8 @@ function correIZQ() {
 async function carrera() {
   const d = DIM.CORRE;
   presentarFondo();
-  blitSprite(E.Hx, E.Hy + 3, E.hombre.subarray(d.off + d.X * d.Y * E.secuencia, d.off + d.X * d.Y * (E.secuencia + 1)), d.X, d.Y, !E.sentido);
+  // el BACKUP: poneH (Hx-5, Hy, ...) — sin el -5 el corredor se descuadra
+  blitSprite(E.Hx - 5, E.Hy, E.hombre.subarray(d.off + d.X * d.Y * E.secuencia, d.off + d.X * d.Y * (E.secuencia + 1)), d.X, d.Y, !E.sentido);
   await enemigos();
   ponPanel();
   present();
@@ -637,7 +718,7 @@ async function carrera() {
   if (E.keys[SC.DER]) correDER();
   else if (E.keys[SC.IZQ]) correIZQ();
   else if (!E.reposo) await correPARA();
-  await dormir();
+  // sin dormir(): el bucle del juego ya marca los 26 fps (el BACKUP no duerme)
 }
 // correPARA: animación CEND al parar de correr (BACKUP)
 async function correPARA() {
@@ -654,6 +735,8 @@ async function agacharse() {
   if (!E.agachado) {
     await poneYsend(E.Hx + 3, E.Hy, 1, 'CAID2');
     await poneYsend(E.Hx + 3, E.Hy, 2, 'CAID2');
+    // el BACKUP ajusta la caja de combate al agacharse
+    E.YO = { x1: E.Hx, y1: E.Hy + 16, x2: E.Hx + DIM.ANDA.X, y2: E.Hy + DIM.ANDA.Y };
     E.agachado = true;
   } else if (!E.keys[SC.ABJ]) {
     E.secuencia = 3;
@@ -664,6 +747,8 @@ async function agacharse() {
     await poneYsend(E.Hx + 3, E.Hy, E.secuencia, 'CAID2');
     E.secuencia = 8;
     E.agachado = false;
+    // y la restaura al levantarse
+    E.YO = { x1: E.Hx, y1: E.Hy, x2: E.Hx + DIM.ANDA.X, y2: E.Hy + DIM.ANDA.Y };
   } else await poneYsend(E.Hx + 3, E.Hy, 2, 'CAID2');
 }
 
@@ -671,26 +756,31 @@ async function agacharse() {
 
 // borde/borde3: ¿hay repisa delante a la altura de la cabeza y hueco encima?
 function borde() {
-  const col = (E.sentido ? E.mapaX + 11 : E.mapaX + 9) + (E.PosEnbaldosa > 10 ? 1 : 0);
-  const t = caractEn(col, E.mapaY + 5);
-  if (t === BASE || t === SOLIDO) {
-    const encima = caractEn(E.mapaX + 10 + (E.PosEnbaldosa > 10 ? 1 : 0), E.mapaY + 5);
-    return encima === 0;
-  }
-  return false;
+  // 1.ª sonda: la repisa delante (SIN ajuste por posenbaldosa, BACKUP)
+  const t1 = caractEn(E.sentido ? E.mapaX + 11 : E.mapaX + 9, E.mapaY + 5);
+  if (t1 !== BASE && t1 !== SOLIDO) return false;
+  // 2.ª: hueco encima de mi baldosa
+  if (caractEn(E.mapaX + 10 + (E.PosEnbaldosa > 10 ? 1 : 0), E.mapaY + 5) !== 0) return false;
+  // 3.ª: donde me pondré de pies
+  const col3 = (E.sentido ? E.mapaX + 11 : E.mapaX + 9) + (E.PosEnbaldosa > 10 ? 1 : 0);
+  let b = caractEn(col3, E.mapaY + 4) === 0;
+  if (E.PosEnbaldosa >= 10) b = false; // override final del BACKUP
+  return b;
 }
 function borde3() {
-  const col = (E.sentido ? E.mapaX + 11 : E.mapaX + 9) + (E.PosEnbaldosa > 10 ? 1 : 0);
-  const t = caractEn(col, E.mapaY + 6);
-  if (t === BASE || t === SOLIDO) {
-    const encima = caractEn(E.mapaX + 10 + (E.PosEnbaldosa > 10 ? 1 : 0), E.mapaY + 6);
-    return encima === 0;
-  }
-  return false;
+  const t1 = caractEn(E.sentido ? E.mapaX + 11 : E.mapaX + 9, E.mapaY + 6);
+  if (t1 !== BASE && t1 !== SOLIDO) return false;
+  if (caractEn(E.mapaX + 10 + (E.PosEnbaldosa > 10 ? 1 : 0), E.mapaY + 6) !== 0) return false;
+  const col3 = (E.sentido ? E.mapaX + 11 : E.mapaX + 9) + (E.PosEnbaldosa > 10 ? 1 : 0);
+  return caractEn(col3, E.mapaY + 5) === 0;
 }
 
-// colgarse: animación COLG + (de4) sube el mundo 4
+// colgarse: alineación del borde + animación COLG + (de4) sube el mundo 4
 async function colgarse(de4) {
+  // alineación antes de colgarse (BACKUP — las dos ramas del if son iguales)
+  if (E.PosEnbaldosa > 2) ponefondoATRAS((E.PosEnbaldosa - 2) >> 1);
+  else ponefondo(1);
+  E.subiendo = true; // para no comprobar 'no suelo' durante la animación
   play('up');
   if (de4) ponefondoABAJO(4);
   E.secuencia = 0;
@@ -699,7 +789,6 @@ async function colgarse(de4) {
     await poneYsend(E.Hx + E.Xcorrecion, E.Hy - 6, E.secuencia, 'COLG');
     if (E.veces & 1) E.secuencia++;
   }
-  await poneYsend(E.Hx + E.Xcorrecion, E.Hy - 6, E.secuencia, 'COLG');
 }
 
 // sube: secuencia completa de trepar (SUBa → SUBb → subir mundo → SUBc → SUBd)
@@ -712,6 +801,7 @@ async function sube() {
   }
   await poneYsend(E.Hx, E.Hy - 17, E.secuencia, 'SUBa');
   E.secuencia = 0;
+  if (E.sentido) ponefondo(2); else ponefondoATRAS(2); // ANTES del SUBb (BACKUP)
   while (E.secuencia < DIM.SUBb.F - 1) {
     await poneYsend(E.Hx, E.Hy - 21, E.secuencia, 'SUBb');
     if (E.veces & 1) E.secuencia++;
@@ -723,23 +813,24 @@ async function sube() {
   await poneYsend(E.Hx - 3, E.Hy - 10, 0, 'SUBc');
   if (E.sentido) ponefondo(4); else ponefondoATRAS(4);
   E.secuencia = 0;
-  while (E.secuencia < DIM.SUBd.F - 1) {
+  while (E.secuencia <= DIM.SUBd.F - 1) { // el BACKUP: <= F-1 (sin llamada final)
     await poneYsend(E.Hx, E.Hy - 30, E.secuencia, 'SUBd');
     if (E.veces & 1) E.secuencia++;
   }
-  await poneYsend(E.Hx, E.Hy - 30, E.secuencia, 'SUBd');
   ponefondoABAJO(16);
   E.subiendo = false;
+  E.secuencia = 8;
 }
 
 // ---------------- combate ----------------
 
-// intersección de recuadros (fórmula del original)
+// intersección de recuadros (fórmula del original: la mayor se elige por el
+// EJE CONTRARIO — AnchuraMayor se decide por x1 y AlturaMayor por y1)
 function hayInterseccion(a, b) {
   const anchura1 = a.x2 - a.x1 + 1, altura1 = a.y2 - a.y1 + 1;
   const anchura2 = b.x2 - b.x1 + 1, altura2 = b.y2 - b.y1 + 1;
-  const anchuraMayor = b.y1 > a.y1 ? altura1 : altura2;
-  const alturaMayor = b.x1 > a.x1 ? anchura1 : anchura2;
+  const alturaMayor = b.y1 > a.y1 ? altura1 : altura2;
+  const anchuraMayor = b.x1 > a.x1 ? anchura1 : anchura2;
   return (Math.abs(a.x1 - b.x1) < anchuraMayor) && (Math.abs(a.y1 - b.y1) < alturaMayor);
 }
 
@@ -784,10 +875,16 @@ async function combatGIRA() {
   E.secuencia = DIM.GUARD.F - 2;
 }
 
-// actualizaVIDA_E: barra de vida del enemigo actual (y=186)
+// actualizaVIDA_E: barra de vida del enemigo golpeado (BACKUP: 4 filas en
+// y=195, x=1; la barra persiste en el VGA del original — el panel la repinta)
 function actualizaVIDA_E() {
-  Hline(0, 186, 0, 5 * 4);
-  Hline(0, 186, 145, E.MALO[E.num].vidaE * 4);
+  const m = E.MALO[E.num];
+  if (m.vidaE < 0) m.vidaE = 0;
+  for (let i = 0; i < 4; i++) {
+    Hline(1, 195 + i, 255, 25 * 4);
+    Hline(1, 195 + i, 145, m.vidaE * 4);
+  }
+  if (m.vidaE === 0) m.secuenciaE = 0;
 }
 
 // dadoSI_NO(dano): el golpe alcanza a los enemigos (BACKUP)
@@ -799,7 +896,10 @@ function dadoSI_NO(dano) {
       play('puno');
       m.tipo_recibe = E.tmp_recibe;
       m.Erecibiendo = true; m.secuenciaE = 0;
-      m.vidaE -= dano; actualizaVIDA_E();
+      m.vidaE -= dano;
+      E.num = num; // el num global del Pascal: el enemigo acertado (actualizaVIDA_E/incENE/decENE lo usan)
+      E.vidaEBarra = Math.max(0, m.vidaE); // la barra del panel persiste (VGA del original)
+      actualizaVIDA_E();
       if (E.sentido) incENE(8 * dano); else decENE(8 * dano);
       E.puntos += dano * 8;
     }
@@ -832,6 +932,8 @@ function decENE(cuantos) {
 
 // recibe(tipo): YO recibo un golpe (0 puñetazo REC1 -1, 3 barriga REC2 -2)
 async function recibe(tipo) {
+  if (E.vida <= 0) return; // ya muerto: la animación MUE no puede reentrar en muerte()
+  const m = E.MALO[E.num]; // el enemigo que golpea (E.num cambia durante los awaits)
   E.recibiendo = true;
   let PTRO, recX, recY, recF, corrige;
   if (tipo === 0) {
@@ -841,7 +943,8 @@ async function recibe(tipo) {
     PTRO = 'REC2'; recX = DIM.REC2.X; recY = DIM.REC2.Y; recF = DIM.REC2.F;
     E.vida -= 2; await actualizaVIDA(); play('golpe2'); corrige = 0;
   }
-  if (E.MALO[E.num].sentidoE) ponefondo(3);
+  if (E.vida <= 0) { E.recibiendo = false; return; } // la muerte está en curso: no seguir
+  if (m.sentidoE) ponefondo(3);
   else ponefondoATRAS(3);
   const sectmp = E.secuencia;
   E.secuencia = 0;
@@ -1037,8 +1140,10 @@ function E_haysuelo() {
 }
 function haysueloNEXT() {
   const m = E.MALO[E.num];
-  let col = Math.floor(m.Ex / 16) + (m.Ex % 16 > 10 ? 1 : 0);
-  if (m.sentidoE) col++; else col--;
+  // el BACKUP vivo: solo +1 si mira a la derecha (los ajustes por mod y el
+  // -1 a la izquierda están comentados en el Pascal)
+  let col = Math.floor(m.Ex / 16);
+  if (m.sentidoE) col++;
   const t = caractEn(col, Math.floor(m.Ey / 16) + 3);
   if (!(t === BASE || t === SOLIDO)) return false;
   return caractEn(col, Math.floor(m.Ey / 16) + 2) !== SOLIDO;
@@ -1239,18 +1344,6 @@ async function tick() {
     ponPanel();
     present();
     E.veces++;
-    if (E.veces % E.fps === 0) {
-    E.cronometro++; // el original cuenta segundos (INT 1C cada ~1 s)
-    if (((E.cronometro / 16) | 0) !== E.ultimaAC) E.ultimaAC = (E.cronometro / 16) | 0;
-  }
-  if (E.cronometro >= 1000) {
-    // tiempo agotado: craneo.dac + game.dac (BACKUP actualizaCRONO)
-    await fadeOUT(600);
-    mostrarDAC('CRANEO.DAC', 0, 0);
-    present();
-    await fadeIN();
-    E.salir = true;
-  }
   // input (despacho del repeat del original)
     if (E.keys[SC.ARR] && (E.keys[SC.DER] || E.keys[SC.IZQ])) await salto();
     else if (E.keys[SC.SPACE]) { E.corriendo = true; E.reposo = true; E.secuencia = 8; }
@@ -1261,14 +1354,29 @@ async function tick() {
     else if (E.keys[SC.ARR]) {
       if (borde()) { E.subiendo = true; await saltoq(); await colgarse(true); await sube(); }
       else if (borde3()) { E.subiendo = true; await colgarse(false); await sube(); }
-      else { E.subiendo = true; await saltoq(); E.subiendo = false; }
+      else if (await haysuelo()) { E.subiendo = true; await saltoq(); E.subiendo = false; }
+      // sin suelo: no saltar — el sensor de poneH lanzará la caída
     } else if (E.keys[SC.TAB]) { E.mapeado = !E.mapeado; await dormir(100); }
     else if (E.keys[SC.P]) await pausa();
+    else if (E.keys[SC.T]) { E.traceando = !E.traceando; await dormir(250); } // $14 del BACKUP
     else if (!E.reposo) await para();
     else await picando();
   } else if (E.corriendo) await carrera();
   else if (E.guardia) await combate();
   else if (E.agachado) await agacharse();
+  // cronómetro SIEMPRE (el INT 1C del original cuenta en cualquier estado)
+  if (E.veces % E.fps === 0) {
+    E.cronometro++; // un segundo por cada fps frames
+    if (((E.cronometro / 16) | 0) !== E.ultimaAC) E.ultimaAC = (E.cronometro / 16) | 0;
+  }
+  if (E.cronometro >= 1000) {
+    // tiempo agotado: craneo.dac + game.dac (BACKUP actualizaCRONO)
+    await fadeOUT(600);
+    mostrarDAC('CRANEO.DAC', 0, 0);
+    present();
+    await fadeIN();
+    E.salir = true;
+  }
   if (E.keys[SC.ESC]) { E.keys[SC.ESC] = 0; if (await abandonar()) E.salir = true; }
 }
 
@@ -1276,7 +1384,8 @@ async function tick() {
 function initTeclado() {
   const map = {
     Escape: SC.ESC, Tab: SC.TAB, ControlLeft: SC.CTRL, ControlRight: SC.CTRL,
-    AltLeft: SC.ALT, Space: SC.SPACE, ArrowUp: SC.ARR, ArrowLeft: SC.IZQ,
+    AltLeft: SC.ALT, AltRight: SC.ALT, // el AltGr del teclado español es AltRight
+    Space: SC.SPACE, ArrowUp: SC.ARR, ArrowLeft: SC.IZQ,
     ArrowRight: SC.DER, ArrowDown: SC.ABJ, KeyT: SC.T,
   };
   window.addEventListener('keydown', (e) => {
@@ -1368,27 +1477,27 @@ async function boot() {
   for (const [nombre, X, Y, F] of SPRITES) { DIM[nombre] = { X, Y, F, off }; off += X * Y * F; }
   E.hombre = hombre;
   // enemigos desde ENEMIGO.LOC (la distribución SUBDIR, 2325 bytes):
-  // registros de 31 bytes — Ex,Ey,Oex u16 + 12 + vidaE@18 + 12 (EL,
-  // tipo_recibe, tipo_ataca, CLASE@30, alguien_al_lado). 75 enemigos
-  // (maxENE=74): el 75.º se ignora como hace el original.
+  // 75 registros de 31 bytes — Ex,Ey,Oex u16 + 12 + vidaE@18 + 12 (EL,
+  // tipo_recibe, tipo_ataca, CLASE@29, alguien_al_lado@30). maxENE=74: el
+  // original carga los 75 (for num:=0 to maxENE).
   E.MALOplantilla = [];
   {
     const loc = await fetchBuf('ENEMIGO.LOC');
-    for (let i = 0; i < 74; i++) {
+    for (let i = 0; i < 75; i++) {
       const r = i * 31;
       const vivo = r + 31 <= loc.length;
       E.MALOplantilla.push({ vivo, ...(vivo ? {
         Ex: loc[r] | (loc[r + 1] << 8),
         Ey: loc[r + 2] | (loc[r + 3] << 8),
         Oex: loc[r + 4] | (loc[r + 5] << 8),
-        vidaE: loc[r + 18], clase: loc[r + 30],
+        vidaE: loc[r + 18], clase: loc[r + 29],
       } : { Ex: 0, Ey: 0, Oex: 0, vidaE: 0, clase: 0 }) });
       E.MALO.push(vivo ? {
         Ex: loc[r] | (loc[r + 1] << 8),
         Ey: loc[r + 2] | (loc[r + 3] << 8),
         Oex: loc[r + 4] | (loc[r + 5] << 8),
         vidaE: loc[r + 18],
-        clase: loc[r + 30],
+        clase: loc[r + 29],
         secuenciaE: 0, E_ctrlcaida: 0,
         sentidoE: false, Aguardia: false, noguardia: false, ataca: false,
         ereposo: false, esaltando: false, ecae: false, muertoE: false,
@@ -1427,19 +1536,22 @@ async function boot() {
     const repintar = () => { present(); requestAnimationFrame(repintar); };
     requestAnimationFrame(repintar);
   }
-  // flujo del BACKUP: creditos -> present -> windows (menú) -> jugar/...
+  // flujo del BACKUP: creditos y present UNA VEZ (main() del original),
+  // luego el bucle del menú (repeat windows until false): tras cada partida
+  // se vuelve DIRECTAMENTE al menú, sin repetir los créditos
   if (!E.acelerado) {
+    E.fase = 'creditos';
+    await creditos();
+    E.fase = 'fade1';
+    await fadeOUT(600);
+    E.fase = 'present';
+    await presentacion();
+    E.fase = 'fade2';
+    await fadeOUT(400);
     while (true) {
-      E.fase = 'creditos';
-      await creditos();
-      E.fase = 'fade1';
-      await fadeOUT(600);
-      E.fase = 'present';
-      await presentacion();
-      E.fase = 'fade2';
-      await fadeOUT(400);
       E.fase = 'windows';
-      await empezarMusica('menu');
+      // la música del menú arranca DENTRO de windows() (como el playFM del
+      // BACKUP) para no perder teclas mientras carga el mp3
       const op = await windows();
       await pararMusica();
       if (op === 3) break;              // salir (quit2dos)
@@ -1480,6 +1592,7 @@ async function iniciarPartida(soloIniciar) {
   E.sentido = true; E.reposo = true; E.secuencia = 8; E.salir = false;
   E.ctrduna = 0; E.Movfondo = false; E.BAJAalturas = 0; E.vecesparado = 0;
   E.mapeado = false; E.veces = 0;
+  E.aleatorio = 1234; E.vidaEBarra = 0; E.resumen = true; // jugar() del BACKUP
   // enemigos de nuevo (plantilla de ENEMIGO.LOC)
   for (let i = 0; i < E.MALO.length; i++) {
     const t = E.MALOplantilla[i];
@@ -1503,6 +1616,18 @@ async function iniciarPartida(soloIniciar) {
   while (!E.salir) {
     await tick();
     await dormir(1000 / E.fps);
+  }
+  // estadísticas finales del BACKUP (jugar(): si resumen, TUMBA + números;
+  // final() pone resumen:=false — en la salida del nivel no hay tumba)
+  if (E.resumen) {
+    const { mostrarDAC, esperaTecla } = await import('./menus.js');
+    mostrarDAC('TUMBA.DAC', 0, 0);
+    dibujarNumero(138, 10, E.puntos, 8);
+    dibujarNumero(146, 28, (E.MALOSmuertos * 100 / 75) | 0, 3);
+    dibujarNumero(138, 45, E.cronometro, 4);
+    present();
+    await fadeIN();
+    await esperaTecla();
   }
   document.body.classList.remove('en-juego');
 }
