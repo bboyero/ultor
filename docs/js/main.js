@@ -102,6 +102,28 @@ function putPixel(x, y, c) {
   Pvirtual[y * W + x] = c;
 }
 
+// rotar() del BACKUP (JUEGO.PAS:239, llamada en cada poneH): animación de
+// paleta de las plataformas — cicla el gradiente rojo `plataforma` por las
+// entradas 233..241, una fase por frame, sin tocar un píxel (las baldosas
+// de plataforma pulsan en rojo). La variante `cascada` (azul, entradas
+// 224..232) está comentada en el original — no se implementa.
+// al1 es el byte del Pascal: avanza 9 por frame (una por entrada) = 1 paso
+// del ciclo de 8.
+const PLATAFORMA = [[31, 0, 0], [40, 1, 1], [50, 3, 3], [56, 6, 5],
+  [63, 19, 21], [63, 29, 32], [63, 40, 42], [63, 50, 50]];
+let al1 = 0;
+function rotar() {
+  for (let c = 233 + 8; c >= 225 + 8; c--) {
+    const [r, g, b] = PLATAFORMA[al1];
+    E.paleta[c * 3] = r; E.paleta[c * 3 + 1] = g; E.paleta[c * 3 + 2] = b;
+    E.lut[c * 4] = (r << 2) | (r >> 4);
+    E.lut[c * 4 + 1] = (g << 2) | (g >> 4);
+    E.lut[c * 4 + 2] = (b << 2) | (b >> 4);
+    al1++;
+    if (al1 > 7) al1 = 0;
+  }
+}
+
 // putico / puticoatras: píxel 0 transparente, color real = valor-5
 function blitSprite(dx, dy, datos, X, Y, flip) {
   let off = 0;
@@ -237,6 +259,7 @@ async function haysuelo() {
 // primero el héroe, luego los sensores que pueden salir, luego MOVenemigo,
 // y ponemapa AL FINAL como en el BACKUP — el mapa se dibuja encima)
 async function poneH(PHx, PHy, que, sprite) {
+  rotar(); // el rotar del BACKUP: plataformas pulsando (paleta 233-241)
   const d = DIM[sprite];
   const off = d.off + d.X * d.Y * que;
   blitSprite(PHx, PHy, E.hombre.subarray(off, off + d.X * d.Y), d.X, d.Y, !E.sentido);
